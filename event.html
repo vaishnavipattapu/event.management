@@ -1,0 +1,662 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>EventPlanner — Enhanced Prototype</title>
+
+  <!-- CDNs -->
+  <script src="https://cdn.socket.io/4.7.2/socket.io.min.js"></script>
+  <link href="https://cdn.jsdelivr.net/npm/fullcalendar@6.1.7/main.min.css" rel="stylesheet">
+  <script src="https://cdn.jsdelivr.net/npm/fullcalendar@6.1.7/main.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+
+  <style>
+    :root{--bg:#0f1724;--card:#0b1220;--muted:#9aa4b2;--accent:#06b6d4;--glass:rgba(255,255,255,0.03)}
+    *{box-sizing:border-box}
+    body{margin:0;font-family:Inter,ui-sans-serif,system-ui,Segoe UI,Roboto,'Helvetica Neue',Arial;color:#e6eef6;background:linear-gradient(180deg,#071022 0%, #051223 100%);min-height:100vh}
+    .wrap{max-width:1100px;margin:28px auto;padding:24px}
+    header{display:flex;align-items:center;justify-content:space-between;margin-bottom:18px}
+    .brand{display:flex;align-items:center;gap:12px}
+    .logo{width:44px;height:44px;border-radius:10px;background:linear-gradient(135deg,var(--accent),#7c3aed);display:flex;align-items:center;justify-content:center;font-weight:700;color:#021025}
+    h1{font-size:18px;margin:0}
+    p.lead{margin:0;color:var(--muted);font-size:13px}
+    .card{background:var(--card);padding:18px;border-radius:12px;box-shadow:0 6px 18px rgba(2,6,23,0.6);border:1px solid rgba(255,255,255,0.03)}
+    .layout{display:grid;grid-template-columns:240px 1fr;gap:18px}
+    nav.side{height:calc(100vh - 120px);position:sticky;top:24px;padding:12px}
+    .nav-item{display:flex;gap:12px;align-items:center;padding:10px;border-radius:8px;color:#bcd7e6;margin-bottom:8px;cursor:pointer}
+    .nav-item.active{background:linear-gradient(90deg,rgba(6,182,212,0.08),rgba(124,58,237,0.04));color:var(--accent);box-shadow:inset 0 0 0 1px rgba(6,182,212,0.03)}
+    main.dashboard{min-height:60vh}
+    .grid-2{display:grid;grid-template-columns:1fr 320px;gap:14px}
+    .stats{display:flex;gap:12px}
+    .stat{flex:1;padding:12px;border-radius:10px;background:var(--glass);border:1px solid rgba(255,255,255,0.02)}
+    .small{font-size:12px;color:var(--muted)}
+    form{display:flex;flex-direction:column;gap:10px}
+    input,select,textarea{background:transparent;border:1px solid rgba(255,255,255,0.06);padding:10px;border-radius:8px;color:#eaffff;outline:none}
+    button.btn{padding:10px 12px;border-radius:8px;border:0;cursor:pointer;font-weight:600}
+    .btn-primary{background:linear-gradient(90deg,var(--accent),#7c3aed);color:#021025}
+    .btn-ghost{background:transparent;border:1px solid rgba(255,255,255,0.04);color:var(--muted)}
+    table{width:100%;border-collapse:collapse;color:#e6eef6}
+    th,td{padding:10px;text-align:left;border-bottom:1px solid rgba(255,255,255,0.03)}
+    .muted{color:var(--muted);font-size:13px}
+    .chip{display:inline-block;padding:6px 8px;border-radius:999px;font-size:12px;background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.02)}
+    .flex{display:flex;gap:10px;align-items:center}
+    .right{justify-content:flex-end}
+    .hidden{display:none}
+    .notifications{position:fixed;right:20px;bottom:20px;display:flex;flex-direction:column;gap:10px;z-index:999}
+    .note{background:#071729;padding:12px;border-radius:10px;border-left:4px solid var(--accent);min-width:220px;color:#dff9ff}
+    .chat-box{height:240px;overflow:auto;border:1px solid rgba(255,255,255,0.04);padding:8px;border-radius:8px;background:rgba(255,255,255,0.01)}
+    .star{cursor:pointer;font-size:18px;margin-right:4px}
+    .vendor-card{padding:12px;border-radius:8px;background:rgba(255,255,255,0.02);margin-bottom:8px}
+    #calendarRoot{max-width:100%;margin-top:12px;background:var(--card);padding:8px;border-radius:8px}
+    @media (max-width:860px){.layout{grid-template-columns:1fr}.side{display:none}header{flex-direction:column;align-items:flex-start;gap:8px}.grid-2{grid-template-columns:1fr}}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div class="brand">
+        <div class="logo">EP</div>
+        <div>
+          <h1>EventPlanner — Organizer · Vendor · Admin</h1>
+          <p class="lead">Prototype: live chat, email/SMS hooks, ratings, calendar, invoice generator, AI suggestions.</p>
+        </div>
+      </div>
+      <div class="flex">
+        <div class="chip" id="roleChip">Current role: <strong>Organizer</strong></div>
+        <select id="roleSwitch" class="chip" aria-label="Switch role">
+          <option value="organizer">Organizer</option>
+          <option value="vendor">Vendor</option>
+          <option value="admin">Admin</option>
+        </select>
+      </div>
+    </header>
+
+    <div class="layout">
+      <nav class="side card">
+        <div class="nav-item active" data-page="dashboard">Dashboard</div>
+        <div class="nav-item" data-page="events">Events</div>
+        <div class="nav-item" data-page="vendors">Vendors</div>
+        <div class="nav-item" data-page="bookings">Bookings</div>
+        <div class="nav-item" data-page="payments">Payments</div>
+        <div class="nav-item" data-page="chat">Chat</div>
+        <div class="nav-item" data-page="calendar">Calendar</div>
+        <div class="nav-item" data-page="settings">Settings</div>
+      </nav>
+
+      <main class="dashboard">
+        <!-- Dashboard -->
+        <section id="page-dashboard" class="card">
+          <div class="grid-2">
+            <div>
+              <h2 style="margin:0 0 10px 0">Overview</h2>
+              <div class="stats">
+                <div class="stat">
+                  <div class="small">Events</div>
+                  <div style="font-size:20px;font-weight:700" id="statEvents">3</div>
+                </div>
+                <div class="stat">
+                  <div class="small">Vendors</div>
+                  <div style="font-size:20px;font-weight:700" id="statVendors">5</div>
+                </div>
+                <div class="stat">
+                  <div class="small">Bookings</div>
+                  <div style="font-size:20px;font-weight:700" id="statBookings">2</div>
+                </div>
+                <div class="stat">
+                  <div class="small">Top Picks</div>
+                  <div id="topPicks" style="font-size:14px;color:var(--muted)">—</div>
+                </div>
+              </div>
+
+              <div style="margin-top:16px">
+                <h3 style="margin:6px 0">Quick actions</h3>
+                <div class="flex">
+                  <button class="btn btn-primary" onclick="openPage('events')">Create event</button>
+                  <button class="btn btn-ghost" onclick="openPage('vendors')">Add vendor</button>
+                </div>
+              </div>
+
+              <div style="margin-top:18px">
+                <h3 style="margin:6px 0">AI Recommendations</h3>
+                <div id="aiRecommendations" class="muted">Calculating...</div>
+              </div>
+            </div>
+
+            <aside>
+              <h3 style="margin:0 0 10px 0">Notifications</h3>
+              <div id="notifPanel" class="card" style="padding:12px;max-height:360px;overflow:auto">
+                <div class="muted">Realtime messages will appear here</div>
+              </div>
+            </aside>
+          </div>
+        </section>
+
+        <!-- Events page -->
+        <section id="page-events" class="card hidden">
+          <div style="display:flex;justify-content:space-between;align-items:center">
+            <h2 style="margin:0">Events</h2>
+            <div class="chip">Organizer view</div>
+          </div>
+          <hr style="border:none;border-top:1px solid rgba(255,255,255,0.03);margin:12px 0">
+
+          <div style="display:grid;grid-template-columns:1fr 360px;gap:14px">
+            <div>
+              <h3>Create / Edit Event</h3>
+              <form id="eventForm">
+                <input type="hidden" id="eventId">
+                <input type="text" id="title" placeholder="Event title" required>
+                <input type="date" id="date" required>
+                <input type="time" id="time" required>
+                <select id="category">
+                  <option>Conference</option>
+                  <option>Wedding</option>
+                  <option>Birthday</option>
+                  <option>Concert</option>
+                </select>
+                <textarea id="desc" rows="4" placeholder="Short description"></textarea>
+                <div class="flex right">
+                  <button type="button" class="btn btn-ghost" onclick="resetEventForm()">Reset</button>
+                  <button type="submit" class="btn btn-primary">Save Event</button>
+                </div>
+              </form>
+
+              <h3 style="margin-top:18px">All events</h3>
+              <table>
+                <thead><tr><th>Title</th><th>Date</th><th>Actions</th></tr></thead>
+                <tbody id="allEvents"></tbody>
+              </table>
+            </div>
+
+            <aside>
+              <div class="card">
+                <h4>Event tips</h4>
+                <p class="muted">Fill accurate dates. Vendors can be invited and inventory reserved after creating an event. Payments require backend endpoints (see code comments).</p>
+              </div>
+
+              <div class="card" style="margin-top:12px">
+                <h4>Invite Vendor</h4>
+                <form id="inviteVendorForm">
+                  <select id="inviteVendorSelect"></select>
+                  <div class="flex right" style="margin-top:8px">
+                    <button class="btn btn-primary" type="button" onclick="inviteVendor()">Invite</button>
+                  </div>
+                </form>
+              </div>
+            </aside>
+          </div>
+        </section>
+
+        <!-- Vendors page -->
+        <section id="page-vendors" class="card hidden">
+          <div style="display:flex;justify-content:space-between;align-items:center">
+            <h2 style="margin:0">Vendors</h2>
+            <div class="chip">Vendor management</div>
+          </div>
+          <hr style="border:none;border-top:1px solid rgba(255,255,255,0.03);margin:12px 0">
+
+          <div style="display:grid;grid-template-columns:1fr 300px;gap:12px">
+            <div>
+              <h3>All vendors & inventory</h3>
+              <div id="vendorList"></div>
+            </div>
+
+            <aside>
+              <h3>Add vendor / item</h3>
+              <form id="vendorForm">
+                <input type="text" id="vendorName" placeholder="Vendor name" required>
+                <input type="text" id="itemName" placeholder="Item (e.g. Chairs - 50)" required>
+                <input type="number" id="itemPrice" placeholder="Price per unit" required>
+                <div class="flex right">
+                  <button class="btn btn-primary" type="submit">Add</button>
+                </div>
+              </form>
+
+              <div class="card" style="margin-top:12px">
+                <h4>Contact vendor (Email / SMS)</h4>
+                <input id="contactVendorEmail" placeholder="Vendor email">
+                <input id="contactVendorPhone" placeholder="Vendor phone (+country)">
+                <textarea id="contactMessage" placeholder="Message" rows="3"></textarea>
+                <div class="flex right" style="margin-top:8px">
+                  <button class="btn btn-ghost" onclick="sendSMS()">Send SMS</button>
+                  <button class="btn btn-primary" onclick="sendEmail()">Send Email</button>
+                </div>
+                <p class="muted" style="margin-top:8px">These call your backend endpoints `/notify/sms` and `/notify/email` (placeholders).</p>
+              </div>
+            </aside>
+          </div>
+        </section>
+
+        <!-- Bookings page -->
+        <section id="page-bookings" class="card hidden">
+          <h2 style="margin:0 0 8px 0">Bookings</h2>
+          <p class="muted">Secure booking flow — demo invoice generation included.</p>
+
+          <table>
+            <thead><tr><th>Event</th><th>Vendor</th><th>Item</th><th>Qty</th><th>Total</th><th>Action</th></tr></thead>
+            <tbody id="bookingTable"></tbody>
+          </table>
+        </section>
+
+        <!-- Payments page -->
+        <section id="page-payments" class="card hidden">
+          <h2 style="margin:0 0 8px 0">Payments</h2>
+          <p class="muted">This demo includes a placeholder for Razorpay integration. To fully integrate, you must create server endpoints to sign/create orders and verify webhooks.</p>
+
+          <div style="margin-top:12px">
+            <h3>Sample payment</h3>
+            <div class="flex">
+              <input id="payAmount" placeholder="Amount (INR)" type="number">
+              <button class="btn btn-primary" onclick="startPayment()">Pay with Razorpay (demo)</button>
+            </div>
+            <p class="muted" style="margin-top:8px">Note: This demo will open Razorpay Checkout only if you include the official script and provide a valid order created on server side. The snippet below shows where to call your server.</p>
+          </div>
+        </section>
+
+        <!-- Chat page -->
+        <section id="page-chat" class="card hidden">
+          <h2 style="margin:0 0 8px 0">Live Chat</h2>
+          <div class="chat-box" id="chatBox"></div>
+          <div style="display:flex;gap:8px;margin-top:8px">
+            <input id="chatInput" placeholder="Message">
+            <button class="btn btn-primary" onclick="sendChat()">Send</button>
+          </div>
+        </section>
+
+        <!-- Calendar page -->
+        <section id="page-calendar" class="card hidden">
+          <h2 style="margin:0 0 8px 0">Calendar</h2>
+          <div id="calendarRoot"></div>
+        </section>
+
+        <!-- Settings -->
+        <section id="page-settings" class="card hidden">
+          <h2>Settings</h2>
+          <p class="muted">Basic prototype settings. Hook the email/SMS endpoints and AI recommendation endpoint on your backend.</p>
+          <div style="margin-top:12px">
+            <h4>AI Recommendation Test</h4>
+            <button class="btn btn-primary" onclick="fetchAiRecommendations()">Fetch AI Recommendations (server)</button>
+            <div id="aiServerRes" class="muted" style="margin-top:8px"></div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <!-- Notifications container -->
+  <div class="notifications" id="toastRoot"></div>
+
+  <script>
+    /**********************************************************************
+     * Enhanced features added to your original prototype:
+     * - Live chat (client-side using socket.io)
+     * - Email / SMS UI (fetch to backend placeholders)
+     * - Ratings per vendor (client-side storage + average)
+     * - Calendar (FullCalendar) for events
+     * - Invoice generator using jsPDF client-side
+     * - AI-style recommendations (heuristic + server placeholder)
+     **********************************************************************/
+
+    // -----------------------------
+    // In-memory demo data (replace with real API calls)
+    // -----------------------------
+    const state = {
+      role: 'organizer',
+      events: [
+        {id:'e1',title:'Tech Symposium',date:'2025-11-10',time:'10:00',status:'Active',desc:'A tech event.'},
+        {id:'e2',title:'Jane & Rohit Wedding',date:'2025-12-05',time:'18:00',status:'Planned',desc:'Wedding ceremony.'},
+        {id:'e3',title:'College Fest',date:'2026-01-20',time:'09:30',status:'Planned',desc:'Annual fest.'}
+      ],
+      vendors: [
+        {id:'v1',name:'Bright Lights',items:[{name:'Stage lights',qty:10,price:5000}],category:'Lighting',ratings: [5,4]},
+        {id:'v2',name:'Happy Chairs',items:[{name:'Plastic chair',qty:200,price:20}],category:'Furniture',ratings: [4,4,5]},
+        {id:'v3',name:'Melody Sounds',items:[{name:'Speaker set',qty:4,price:15000}],category:'Sound',ratings: [3,5]}
+      ],
+      bookings: []
+    };
+
+    // optional backend base (if you have one)
+    const BACKEND = 'http://localhost:5000'; // change as needed
+
+    // -----------------------------
+    // UI helpers
+    // -----------------------------
+    function $(id){return document.getElementById(id)}
+    function openPage(page){
+      document.querySelectorAll('main section').forEach(s=>s.classList.add('hidden'));
+      const el = $('page-'+page);
+      if(el) el.classList.remove('hidden');
+      document.querySelectorAll('.nav-item').forEach(n=>n.classList.remove('active'));
+      document.querySelector(`.nav-item[data-page="${page}"]`)?.classList.add('active');
+      if(page === 'calendar') setTimeout(()=>renderCalendar(), 120); // ensure element ready
+    }
+
+    // Role switch
+    $('roleSwitch').addEventListener('change',e=>{
+      state.role = e.target.value; $('roleChip').innerHTML = `Current role: <strong>${capitalize(state.role)}</strong>`; applyRole();
+    });
+    function capitalize(s){return s.charAt(0).toUpperCase()+s.slice(1)}
+
+    // -----------------------------
+    // Rendering & stats
+    // -----------------------------
+    function renderStats(){
+      $('statEvents').innerText = state.events.length;
+      $('statVendors').innerText = state.vendors.length;
+      $('statBookings').innerText = state.bookings.length;
+      renderAiRecommendations(); // update top picks
+    }
+
+    // Events
+    function renderEvents(){
+      const all = $('allEvents'); all.innerHTML = '';
+      state.events.forEach(ev=>{
+        const tr = document.createElement('tr');
+        tr.innerHTML = `<td>${ev.title}</td><td class="muted">${ev.date}</td><td class="flex"><button class="btn btn-ghost" onclick="editEvent('${ev.id}')">Edit</button><button class="btn btn-primary" style="margin-left:8px" onclick="deleteEvent('${ev.id}')">Delete</button></td>`;
+        all.appendChild(tr);
+      });
+
+      // also refresh calendar events if present
+      if(window.calendar) {
+        window.calendar.removeAllEvents();
+        state.events.forEach(e=>window.calendar.addEvent({id:e.id, title:e.title, start:e.date}));
+      }
+    }
+
+    // Vendors with ratings UI
+    function renderVendors(){
+      const list = $('vendorList'); list.innerHTML = '';
+      state.vendors.forEach(v=>{
+        const avg = computeAvgRating(v.ratings);
+        const items = v.items.map(it=>`${it.name} (${it.qty}) — ₹${it.price}`).join('<br>');
+        const div = document.createElement('div');
+        div.className = 'vendor-card';
+        div.innerHTML = `
+          <div style="display:flex;justify-content:space-between">
+            <div><strong>${v.name}</strong><div class="muted">Category: ${v.category || '—'}</div></div>
+            <div class="muted">Avg: ${avg.toFixed(1)} ★</div>
+          </div>
+          <div style="margin-top:8px">${items}</div>
+          <div style="margin-top:8px">
+            Rate:
+            ${[1,2,3,4,5].map(s=>`<span class="star" data-v="${v.id}" data-star="${s}">${s <= Math.round(avg) ? '★' : '☆'}</span>`).join('')}
+            <button class="btn btn-primary" onclick="bookVendor('${v.id}')">Book</button>
+            <button class="btn btn-ghost" onclick="viewReviews('${v.id}')">View Reviews</button>
+          </div>
+        `;
+        list.appendChild(div);
+      });
+
+      // attach rating handlers
+      document.querySelectorAll('.star').forEach(el=>{
+        el.addEventListener('click', e=>{
+          const vid = el.getAttribute('data-v');
+          const star = Number(el.getAttribute('data-star'));
+          submitRating(vid, star);
+        });
+      });
+
+      // populate invite select
+      const sel = $('inviteVendorSelect'); sel.innerHTML = '';
+      state.vendors.forEach(v=>{const o=document.createElement('option'); o.value=v.id; o.text=v.name; sel.appendChild(o)});
+    }
+
+    function computeAvgRating(arr=[]) { if(!arr.length) return 0; return arr.reduce((a,b)=>a+b,0)/arr.length; }
+
+    // Bookings
+    function renderBookings(){
+      const b = $('bookingTable'); b.innerHTML = '';
+      state.bookings.forEach((bk,idx)=>{
+        const tr = document.createElement('tr');
+        tr.innerHTML = `<td>${bk.eventTitle}</td><td>${bk.vendorName}</td><td>${bk.item}</td><td>${bk.qty}</td><td>₹${bk.total}</td><td><button class="btn btn-primary" onclick="generateInvoice(${idx})">Invoice</button></td>`;
+        b.appendChild(tr);
+      });
+    }
+
+    // -----------------------------
+    // Event form actions
+    // -----------------------------
+    $('eventForm').addEventListener('submit',e=>{e.preventDefault();
+      const id=$('eventId').value || ('e'+Date.now());
+      const ev={id,title:$('title').value,date:$('date').value,time:$('time').value,status:'Planned',desc:$('desc').value,category:$('category').value};
+      const existing = state.events.find(i=>i.id===id);
+      if(existing){ Object.assign(existing,ev); notify('Event updated') }
+      else{ state.events.push(ev); notify('Event created') }
+      resetEventForm(); renderEvents(); renderStats(); openToast('Event saved');
+    });
+    function editEvent(id){ const ev = state.events.find(e=>e.id===id); if(!ev) return; $('eventId').value=ev.id; $('title').value=ev.title; $('date').value=ev.date; $('time').value=ev.time; $('desc').value=ev.desc; openPage('events');}
+    function deleteEvent(id){ state.events = state.events.filter(e=>e.id!==id); renderEvents(); renderStats(); notify('Event deleted'); }
+    function resetEventForm(){ ['eventId','title','date','time','desc'].forEach(i=>$(i).value='') }
+
+    // -----------------------------
+    // Vendor actions
+    // -----------------------------
+    $('vendorForm').addEventListener('submit',e=>{e.preventDefault();
+      const vname = $('vendorName').value.trim(); const item = $('itemName').value.trim(); const price=Number($('itemPrice').value);
+      if(!vname || !item || !price) return;
+      let v = state.vendors.find(x=>x.name.toLowerCase()===vname.toLowerCase());
+      if(!v){ v = { id:'v'+Date.now(), name:vname, items:[], category:'General', ratings:[] }; state.vendors.push(v); }
+      v.items.push({ name:item, qty:1, price });
+      $('vendorName').value=''; $('itemName').value=''; $('itemPrice').value='';
+      renderVendors(); renderStats(); notify('Vendor inventory updated');
+    });
+
+    function bookVendor(id){
+      const vendor = state.vendors.find(v=>v.id===id); if(!vendor) return openToast('Vendor not found');
+      // for demo: creates booking using first event and first item
+      if(!state.events.length) return openToast('Create an event first');
+      const ev = state.events[0];
+      const item = vendor.items[0] || {name:'Service', price:1000};
+      const qty = 1; const total = qty * item.price;
+      state.bookings.push({ eventId: ev.id, eventTitle: ev.title, vendorId: vendor.id, vendorName: vendor.name, item: item.name, qty, total });
+      renderBookings(); renderStats(); notify('Booking created (demo)');
+    }
+
+    function openVendor(id){ const v = state.vendors.find(x=>x.id===id); if(!v) return; openToast(`${v.name}\nItems: ${v.items.map(it=>it.name).join(', ')}`) }
+
+    function inviteVendor(){ const vid = $('inviteVendorSelect').value; const evt = state.events[0]; if(!evt) return openToast('Create an event first'); const vendor = state.vendors.find(v=>v.id===vid); notify(`Invitation sent to ${vendor.name} for ${evt.title}`); openToast('Invite sent'); }
+
+    // -----------------------------
+    // Ratings
+    // -----------------------------
+    function submitRating(vendorId, rating){
+      const v = state.vendors.find(x=>x.id===vendorId);
+      if(!v) return;
+      v.ratings = v.ratings || [];
+      v.ratings.push(rating);
+      renderVendors();
+      openToast(`Thanks — you rated ${v.name} ${rating}★`);
+      // optionally send to backend: fetch(`${BACKEND}/api/reviews`, {...})
+    }
+
+    function viewReviews(vendorId){
+      const v = state.vendors.find(x=>x.id===vendorId);
+      if(!v) return;
+      const list = v.ratings && v.ratings.length ? v.ratings.join(', ') : 'No ratings yet';
+      openToast(`${v.name} ratings: ${list}`);
+    }
+
+    // -----------------------------
+    // Payments (placeholder)
+    // -----------------------------
+    function startPayment(){
+      const amount = Number($('payAmount').value);
+      if(!amount || amount <= 0) return openToast('Enter valid amount');
+      openToast('This is a demo. Replace with real Razorpay flow.');
+      // In production: call server to create order and then open Razorpay checkout
+    }
+
+    // -----------------------------
+    // Chat (Socket.io client hooks; requires socket server to be running)
+    // -----------------------------
+    let socket;
+    function initChat(){
+      try {
+        socket = io(BACKEND); // assumes a socket.io server on BACKEND
+        socket.on('connect', ()=>{ console.log('chat connected'); notify('Chat connected') });
+        socket.on('chat-message', m=>{ appendChatMessage(m); });
+      } catch(e) { console.warn('Socket init failed (no server)') }
+    }
+    function sendChat(){
+      const text = $('chatInput').value.trim(); if(!text) return;
+      const msg = { from: state.role || 'Guest', text, ts: new Date().toISOString() };
+      appendChatMessage(msg); // local echo
+      if(socket && socket.connected) socket.emit('chat-message', msg);
+      $('chatInput').value = '';
+    }
+    function appendChatMessage(m){
+      const box = $('chatBox'); const el = document.createElement('div'); el.style.marginBottom='6px'; el.innerText = `${m.from}: ${m.text}`; box.appendChild(el); box.scrollTop = box.scrollHeight;
+      // also show as notification
+      notify(`Chat: ${m.from}: ${m.text}`);
+    }
+
+    // -----------------------------
+    // Email / SMS (UI -> backend placeholders)
+    // -----------------------------
+    async function sendEmail(){
+      const to = $('contactVendorEmail').value.trim(); const text = $('contactMessage').value.trim();
+      if(!to || !text) return openToast('Please provide email and message');
+      openToast('Calling backend to send email (demo)');
+      // Example backend call (uncomment if you have server endpoint)
+      /*
+      try {
+        const res = await fetch(BACKEND + '/api/notify/email', {
+          method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ to, subject: 'From EventPlanner', text })
+        });
+        const j = await res.json(); openToast(j.message || 'Email sent');
+      } catch(e){ openToast('Email send failed'); }
+      */
+    }
+
+    async function sendSMS(){
+      const to = $('contactVendorPhone').value.trim(); const body = $('contactMessage').value.trim();
+      if(!to || !body) return openToast('Please provide phone and message');
+      openToast('Calling backend to send SMS (demo)');
+      // Example backend call (uncomment if you have server endpoint)
+      /*
+      try {
+        const res = await fetch(BACKEND + '/api/notify/sms', {
+          method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ to, body })
+        });
+        const j = await res.json(); openToast(j.message || 'SMS queued');
+      } catch(e){ openToast('SMS failed'); }
+      */
+    }
+
+    // -----------------------------
+    // Invoice generation (jsPDF client-side)
+    // -----------------------------
+    async function generateInvoice(idx){
+      const booking = state.bookings[idx];
+      if(!booking) return openToast('Booking not found');
+      const { jsPDF } = window.jspdf;
+      const doc = new jsPDF();
+      doc.setFontSize(16); doc.text('Booking Invoice', 20, 20);
+      doc.setFontSize(12);
+      doc.text(`Event: ${booking.eventTitle}`, 20, 40);
+      doc.text(`Vendor: ${booking.vendorName}`, 20, 50);
+      doc.text(`Item: ${booking.item}`, 20, 60);
+      doc.text(`Quantity: ${booking.qty}`, 20, 70);
+      doc.text(`Total: ₹${booking.total}`, 20, 80);
+      doc.save(`invoice_${booking.eventId}_${booking.vendorId}.pdf`);
+      openToast('Invoice downloaded');
+    }
+
+    // -----------------------------
+    // Calendar (FullCalendar)
+    // -----------------------------
+    let calendar;
+    function renderCalendar(){
+      const root = document.getElementById('calendarRoot'); root.innerHTML = '';
+      calendar = new FullCalendar.Calendar(root, {
+        initialView: 'dayGridMonth',
+        height: 600,
+        events: state.events.map(e=>({ id: e.id, title: e.title, start: e.date }))
+      });
+      calendar.render();
+      window.calendar = calendar;
+    }
+
+    // -----------------------------
+    // AI-style recommendations
+    // - Heuristic: average rating + booking frequency
+    // - Also includes placeholder to call server-side recommendation endpoint
+    // -----------------------------
+    function computeRecommendations(){
+      // simple scoring: avgRating * 0.7 + bookingCountNormalized * 0.3
+      const bookingCounts = state.bookings.reduce((acc,b)=>{ acc[b.vendorId] = (acc[b.vendorId]||0) + 1; return acc }, {});
+      const maxCount = Math.max(1, ...Object.values(bookingCounts));
+      const recs = state.vendors.map(v=>{
+        const avg = computeAvgRating(v.ratings);
+        const count = bookingCounts[v.id] || 0;
+        const score = (avg * 0.7) + ((count / maxCount) * 5 * 0.3); // scale to 0-5-ish
+        return { id: v.id, name: v.name, score: Number(score.toFixed(2)) };
+      }).sort((a,b)=>b.score-a.score);
+      return recs.slice(0,5);
+    }
+
+    function renderAiRecommendations(){
+      const recs = computeRecommendations();
+      $('aiRecommendations').innerHTML = recs.map(r=>`${r.name} — score ${r.score}`).join('<br>') || 'No recommendations yet';
+      // update short top picks display
+      $('topPicks').innerText = recs.length ? recs[0].name : '—';
+    }
+
+    async function fetchAiRecommendations(){
+      openToast('Calling server-side AI recommendations (demo)');
+      // Placeholder: if you have server, call it and show results
+      /*
+      try {
+        const res = await fetch(BACKEND + '/api/recommendations', {
+          headers: {'Authorization': 'Bearer YOUR_TOKEN'}
+        });
+        const j = await res.json(); $('aiServerRes').innerText = JSON.stringify(j);
+      } catch(e) { $('aiServerRes').innerText = 'Server request failed'; }
+      */
+      // fallback to client-side heuristic:
+      const recs = computeRecommendations();
+      $('aiServerRes').innerText = JSON.stringify(recs, null, 2);
+    }
+
+    // -----------------------------
+    // Notifications & Toasts
+    // -----------------------------
+    function notify(msg){ const panel = $('notifPanel'); const d = document.createElement('div'); d.className='muted'; d.innerText = `${new Date().toLocaleTimeString()} — ${msg}`; panel.prepend(d); }
+    function openToast(msg){ const root=$('toastRoot'); const box=document.createElement('div'); box.className='note'; box.innerText=msg; root.appendChild(box); setTimeout(()=>{ box.style.transform='translateX(20px)'; box.style.opacity='0.02'; setTimeout(()=>root.removeChild(box),600)},3500) }
+
+    // -----------------------------
+    // Role-based UI
+    // -----------------------------
+    function applyRole(){
+      const role = state.role;
+      document.querySelectorAll('.nav-item').forEach(n=>n.style.display='flex');
+      if(role==='vendor'){
+        document.querySelectorAll('.nav-item').forEach(n=>{ if(!['vendors','dashboard','bookings','chat','calendar'].includes(n.getAttribute('data-page'))) n.style.display='none' })
+      } else if(role==='organizer'){
+        document.querySelectorAll('.nav-item').forEach(n=>{ if(!['events','dashboard','bookings','payments','vendors','chat','calendar','settings'].includes(n.getAttribute('data-page'))) n.style.display='none' })
+      } else if(role==='admin'){
+        document.querySelectorAll('.nav-item').forEach(n=>n.style.display='flex')
+      }
+      openPage('dashboard');
+    }
+
+    // -----------------------------
+    // Initial render
+    // -----------------------------
+    renderStats(); renderEvents(); renderVendors(); renderBookings(); applyRole(); initChat();
+
+    // Simulate server pushes (for demo)
+    setInterval(()=>{ const samples = ['New booking request','Vendor accepted invitation','Payment received','Vendor added new item']; const s = samples[Math.floor(Math.random()*samples.length)]; notify(s); renderStats(); }, 22000);
+
+    // Navigation click handlers
+    document.querySelectorAll('.nav-item').forEach(n=>n.addEventListener('click',()=>openPage(n.getAttribute('data-page'))));
+
+    // Expose for testing
+    window.addBooking = function(eTitle,vName,item,qty,price){ const total = qty*price; state.bookings.push({ eventTitle:eTitle, vendorName:vName, item, qty, total }); renderBookings(); renderStats(); notify('Booking created'); }
+
+    // Accessibility: keyboard nav
+    document.addEventListener('keydown', e=>{ if(e.key==='1') openPage('dashboard'); if(e.key==='2') openPage('events'); if(e.key==='3') openPage('vendors') });
+
+  </script>
+</body>
+</html>
